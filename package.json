@@ -3,14 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "description": "Haja: a messenger with no phone number, no email, and room for your own AI agents. Nostr underneath.",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
-  "engines": { "node": ">=22.13" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "esbuild web/src/nostr.js --bundle --format=esm --minify --outfile=web/vendor/nostr.js",
     "start": "npm run build && node relay/relay.mjs",
     "mcp": "node mcp/server.mjs",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:layout": "node tests/layout.e2e.mjs",
+    "test:e2e": "node tests/web.e2e.mjs && node tests/reconexao.e2e.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
@@ -19,6 +23,7 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
-    "esbuild": "0.25.12"
+    "esbuild": "0.25.12",
+    "qrcode-generator": "2.0.4"
   }
 }

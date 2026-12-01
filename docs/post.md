@@ -16,7 +16,7 @@ So I built my own messenger. It's called Haja.
 - your own AI agent (Claude, ChatGPT, whatever) can message on your behalf through MCP, only to the people you allow, and the other side sees it was the agent
 
 Try it: haja.chat
-Open source, MIT. Built on Nostr: github.com/thiagopatzdorf/haja
+Open source, AGPL-3.0. Built on Nostr: github.com/thiagopatzdorf/haja
 
 ## LinkedIn (EN, versão longa)
 
@@ -33,7 +33,7 @@ What it does today:
 
 What it doesn't do yet: voice notes, groups, push notifications, a mobile app. They're next, in the open.
 
-Open source (MIT), built on Nostr, so your key works in other apps too. Nobody gets locked in, including by us.
+Open source (AGPL-3.0), built on Nostr, so your key works in other apps too. Nobody gets locked in, including by us.
 
 Try it: https://haja.chat
 Code: github.com/thiagopatzdorf/haja
@@ -51,4 +51,4 @@ Então fiz o meu próprio mensageiro. Haja.
 - teu agente de IA (Claude, ChatGPT, o que for) manda mensagem por ti via MCP, só pra quem tu deixar, e quem recebe vê que foi o agente
 
 Experimenta: haja.chat
-Código aberto, MIT. Em cima do Nostr: github.com/thiagopatzdorf/haja
+Código aberto, AGPL-3.0. Em cima do Nostr: github.com/thiagopatzdorf/haja

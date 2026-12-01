@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { verifyEvent } from 'nostr-tools/pure'
 import { openStore } from './store.mjs'
+import { IMUTAVEL, montarVersoes } from './versoes.mjs'
 
 export const MAX_RETENTION_S = 7 * 24 * 3600
 export const ALLOWED_KINDS = new Set([0, 3, 5, 1059, 10002, 10050])
@@ -23,7 +24,11 @@ const AUTH_WINDOW_S = 10 * 60
 const MAX_SUBS = 20
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.json': 'application/json' }
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.mp4': 'video/mp4', '.woff2': 'font/woff2',
+}
 
 export function createRelay({
   port = 0,
@@ -40,6 +45,7 @@ export function createRelay({
   const store = openStore(dbPath)
   const buckets = new Map() // pubkey -> { minute, n }
   const conns = new Set()
+  const versoes = montarVersoes(webDir)
 
   const info = {
     name,
@@ -77,7 +83,30 @@ export function createRelay({
     }
     // no-cache: without it the CDN keeps app.js for hours and a fix reaches people only after that.
     // Browsers still reuse the file, they just check with the server first (cheap 304s are fine).
-    res.writeHead(200, { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', ...security })
+    // The one exception is a URL carrying the file's current content hash (?v=, written into index.html and app.js by
+    // versoes.mjs): that URL can never point at other bytes, so the edge and the browser keep it (immutable).
+    const versao = versoes.get(path.relative(path.resolve(webDir), file).split(path.sep).join('/'))
+    const imutavel = versao && !file.endsWith('.html') && url.searchParams.get('v') === versao.hash
+    const head = { 'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': imutavel ? IMUTAVEL : 'no-cache', 'accept-ranges': 'bytes', ...security }
+    if (versao && versao.corpo) {
+      res.writeHead(200, { ...head, 'content-length': versao.corpo.length })
+      return res.end(req.method === 'HEAD' ? undefined : versao.corpo)
+    }
+    const size = fs.statSync(file).size
+    // Safari plays an MP4 only from a server that answers byte ranges (206); without this the hero video stays black on iPhone.
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '')
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? Number(m[1]) : size - Number(m[2])
+      let end = m[1] && m[2] ? Number(m[2]) : size - 1
+      end = Math.min(end, size - 1)
+      if (!(start >= 0 && start <= end)) {
+        res.writeHead(416, { 'content-range': `bytes */${size}`, ...security })
+        return res.end()
+      }
+      res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 })
+      return fs.createReadStream(file, { start, end }).pipe(res)
+    }
+    res.writeHead(200, { ...head, 'content-length': size })
     fs.createReadStream(file).pipe(res)
   })
 
@@ -201,6 +230,8 @@ export function createRelay({
     info,
     retention,
     sweep: () => store.sweep(now()),
+    /** Drops every open connection, the way a phone does when the app goes to the background. */
+    dropConnections: () => { for (const c of conns) c.ws.terminate() },
     listen: () => new Promise((resolve) => server.listen(port, host, () => {
       const a = server.address()
       resolve(`ws://${host}:${a.port}`)

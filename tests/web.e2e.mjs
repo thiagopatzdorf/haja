@@ -28,18 +28,18 @@ try {
   }
   await bia.click('#me')
   const biaLink = await bia.inputValue('#myLink')
-  await bia.click('#meDialog form button')
+  await bia.click('#meDialog form[method=dialog] button')
 
   await ana.goto(biaLink.replace(/^https?:\/\/[^/]+/, base))
   await ana.waitForSelector('#sendForm:not([hidden])')
   await ana.fill('#text', 'Oi Bia! Sem telefone, sem e-mail.')
-  await ana.click('#sendForm button')
+  await ana.click('#send')
 
   await bia.waitForSelector('#contacts .contact')
   await bia.click('#contacts .contact')
   await bia.waitForSelector('#messages li.theirs >> text=Sem telefone')
   await bia.fill('#text', 'Funcionou 🕊️')
-  await bia.click('#sendForm button')
+  await bia.click('#send')
   await ana.waitForSelector('#messages li.theirs >> text=Funcionou')
   // The name is fetched after the message lands (one more round trip on a real network): wait for it.
   await ana.waitForFunction(() => document.querySelector('#peer')?.textContent === 'Bia', null, { timeout: 15000 })
@@ -51,11 +51,12 @@ try {
   const tools = createTools({ client: c, secretKey: anaKey, allow: [biaLink.split('#to=')[1]], agentName: 'claude' })
   const r = await tools.send({ to: biaLink.split('#to=')[1], text: 'Lembrete da Ana: almoço amanhã às 12h.' })
   assert.equal(r.status, 'SENT', JSON.stringify(r))
-  await bia.waitForSelector('#messages li.theirs >> text=written by claude (agent)')
+  await bia.waitForSelector('#messages li.theirs[data-agente="claude"] .pill-agente >> text=via claude')
   // Carla is added BEFORE she has a profile (she signs up a moment later, on a slow network):
   // her name must still show up, with no message from her to trigger anything.
   const carlaSk = generateSecretKey()
   await ana.click('#back').catch(() => {})
+  await ana.click('#novo')
   await ana.fill('#add', npubEncode(getPublicKey(carlaSk)))
   await ana.click('#addForm button')
   await ana.waitForSelector('#sendForm:not([hidden])')

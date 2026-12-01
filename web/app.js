@@ -1,5 +1,6 @@
-// Haja web client. History lives on this device (localStorage); the relay keeps 7 days at most.
-import { connect, finalizeEvent, generateSecretKey, getPublicKey, npubEncode, nsecEncode, openWrap, parsePubkey, parseSecret, readInbox, sendText } from './vendor/nostr.js'
+// Haja web client. Layout rules: docs/DESIGN.md (checked by tests/layout.e2e.mjs).
+// History lives on this device (localStorage); the relay keeps 7 days at most.
+import { connect, finalizeEvent, generateSecretKey, getPublicKey, npubEncode, nsecEncode, openWrap, parsePubkey, parseSecret, qrcode, readInbox, sendText } from './vendor/nostr.js'
 
 const $ = (id) => document.getElementById(id)
 const store = {
@@ -16,23 +17,69 @@ let current = null
 let contacts = store.get('contacts', {}) // pubkey -> { name }
 let chats = store.get('history', {}) // pubkey -> [{id, from, text, at, agent}]
 
-function status(t) { $('status').textContent = t || '' }
+// ---------- small helpers ----------
+let toastTimer = null
+function status(t) {
+  const el = $('status')
+  clearTimeout(toastTimer)
+  if (!t) { el.hidden = true; return }
+  el.textContent = t
+  el.hidden = false
+  toastTimer = setTimeout(() => { el.hidden = true }, 3200)
+}
+const shortKey = (pk) => { const n = npubEncode(pk); return n.slice(0, 10) + '…' + n.slice(-4) }
+const label = (pk) => contacts[pk]?.name || shortKey(pk)
+function initials(pk) {
+  const n = contacts[pk]?.name
+  if (!n) return npubEncode(pk).slice(5, 7)
+  const parts = n.trim().split(/\s+/)
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase()
+}
+// Colour from the key: same person, same colour, on every device. Lightness 30% keeps white initials readable.
+const hue = (pk) => parseInt(pk.slice(0, 6), 16) % 360
+function paintAvatar(el, pk) { el.textContent = initials(pk); el.style.background = `hsl(${hue(pk)} 45% 30%)` }
+const dayKey = (t) => new Date(t * 1000).toDateString()
+function dayLabel(t) {
+  const d = new Date(t * 1000), today = new Date(), y = new Date(Date.now() - 864e5)
+  if (d.toDateString() === today.toDateString()) return 'Today'
+  if (d.toDateString() === y.toDateString()) return 'Yesterday'
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+}
+const timeOf = (t) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+function listTime(t) {
+  const d = new Date(t * 1000)
+  if (d.toDateString() === new Date().toDateString()) return timeOf(t)
+  if (Date.now() - d < 6 * 864e5) return d.toLocaleDateString(undefined, { weekday: 'short' })
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'numeric' })
+}
+const myLink = () => `${location.origin}/#to=${npubEncode(me)}`
+
+// ---------- views ----------
+function show(vista) { document.body.dataset.vista = vista }
 
 function boot() {
   const saved = store.get('key', null)
   if (saved) return start(parseSecret(saved))
   $('welcome').hidden = false
-  $('create').onclick = () => {
+  // Movement is optional: no video for reduced motion or data saver (the poster stays).
+  const v = $('heroVideo')
+  const quieto = matchMedia('(prefers-reduced-motion: reduce)').matches || navigator.connection?.saveData
+  if (!quieto) v.play().catch(() => {})
+  $('createForm').onsubmit = (e) => {
+    e.preventDefault()
     const key = generateSecretKey()
     store.set('key', hex(key))
     start(key, $('name').value.trim())
   }
-  $('doImport').onclick = () => {
+  $('haveKey').onclick = () => $('keyDialog').showModal()
+  $('importForm').onsubmit = (e) => {
+    e.preventDefault()
     try {
       const key = parseSecret($('import').value)
       store.set('key', hex(key))
+      $('keyDialog').close()
       start(key)
-    } catch { status('That is not a valid secret key.') }
+    } catch { $('importError').textContent = 'That is not a valid secret key.'; $('importError').hidden = false }
   }
 }
 
@@ -41,11 +88,11 @@ async function start(key, name) {
   me = getPublicKey(sk)
   $('welcome').hidden = true
   $('app').hidden = false
-  status('Connecting…')
+  show('lista')
+  renderContacts()
   try {
-    client = await connect(relayUrl, sk)
-  } catch (e) { return status(e.message) }
-  status('')
+    client = await connect(relayUrl, sk, { onState: (s) => { document.body.dataset.rede = s } })
+  } catch (e) { return status('Cannot reach the server. Check your connection.') }
   const profile = store.get('profile', {})
   if (name) profile.name = name
   store.set('profile', profile)
@@ -58,11 +105,16 @@ async function start(key, name) {
   })
   addFromHash()
   window.addEventListener('hashchange', addFromHash)
+  // A phone kills the socket in the background: reconnect the moment the app is back, not on the next retry tick.
+  const wake = () => client?.wake()
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake() })
+  window.addEventListener('pageshow', wake)
+  window.addEventListener('online', wake)
   renderContacts()
   watchNames()
 }
 
-function peerOf(m) { return m.from === me ? m.to : m.from }
+const peerOf = (m) => (m.from === me ? m.to : m.from)
 
 function keep(m) {
   const peer = peerOf(m)
@@ -92,98 +144,168 @@ function watchNames() {
         contacts[ev.pubkey].name = String(name).slice(0, 40)
         store.set('contacts', contacts)
         renderContacts()
+        if (current === ev.pubkey) renderHead()
       } catch {}
     },
   })
 }
 
-const label = (pk) => contacts[pk]?.name || npubEncode(pk).slice(0, 14) + '…'
-
 function renderContacts() {
   const ul = $('contacts')
   ul.replaceChildren()
-  // Names arrive after the chat is open (kind 0 query); keep the header in step with them.
-  if (current) $('peer').textContent = label(current)
   const order = Object.keys(contacts).sort((a, b) => (chats[b]?.at(-1)?.at || 0) - (chats[a]?.at(-1)?.at || 0))
+  $('vazio').hidden = order.length > 0
+  ul.hidden = order.length === 0
   for (const pk of order) {
     const li = document.createElement('li')
     const btn = document.createElement('button')
     btn.className = 'contact' + (pk === current ? ' on' : '')
-    btn.textContent = label(pk)
+    const av = document.createElement('span')
+    av.className = 'avatar'
+    av.setAttribute('aria-hidden', 'true')
+    paintAvatar(av, pk)
+    const textos = document.createElement('span')
+    textos.className = 'textos'
+    const nome = document.createElement('span')
+    nome.className = 'nome'
+    nome.textContent = label(pk)
+    const previa = document.createElement('span')
+    previa.className = 'previa'
     const last = chats[pk]?.at(-1)
-    if (last) { const s = document.createElement('small'); s.textContent = last.text.slice(0, 40); btn.append(s) }
+    previa.textContent = last ? (last.from === me ? 'You: ' : '') + last.text : 'Say hi'
+    textos.append(nome, previa)
+    const hora = document.createElement('span')
+    hora.className = 'hora'
+    hora.textContent = last ? listTime(last.at) : ''
+    btn.append(av, textos, hora)
     btn.onclick = () => open(pk)
     li.append(btn)
     ul.append(li)
   }
+  if (current) renderHead()
+}
+
+function renderHead() {
+  $('peer').textContent = label(current)
+  paintAvatar($('peerAvatar'), current)
 }
 
 function open(pk) {
   current = pk
-  document.body.classList.add('in-chat')
-  $('empty').hidden = true
+  $('chatEmpty').hidden = true
   $('chatHead').hidden = false
   $('sendForm').hidden = false
-  $('peer').textContent = label(pk)
+  show('conversa')
   renderContacts()
   renderMessages()
-  $('text').focus()
+  if (matchMedia('(min-width: 760px)').matches) $('text').focus()
 }
+
+const robo = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 2h2v3h4a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h4V2zM9 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm-6 5v1.5h6V15H9z"/></svg>'
 
 function renderMessages() {
   const ol = $('messages')
   ol.replaceChildren()
-  for (const m of chats[current] || []) {
+  const list = chats[current] || []
+  let lastDay = null
+  list.forEach((m, i) => {
+    const d = dayKey(m.at)
+    if (d !== lastDay) {
+      lastDay = d
+      const sep = document.createElement('li')
+      sep.className = 'dia'
+      sep.textContent = dayLabel(m.at)
+      ol.append(sep)
+    }
+    const prev = list[i - 1], next = list[i + 1]
+    const sameAsPrev = prev && prev.from === m.from && dayKey(prev.at) === d && m.at - prev.at < 300
+    const sameAsNext = next && next.from === m.from && dayKey(next.at) === d && next.at - m.at < 300
     const li = document.createElement('li')
-    li.className = m.from === me ? 'mine' : 'theirs'
+    li.className = 'msg ' + (m.from === me ? 'mine' : 'theirs') + (sameAsPrev ? ' cont' : '') + (sameAsNext ? ' cont-next' : '')
+    if (m.agent) {
+      li.dataset.agente = m.agent
+      const pill = document.createElement('span')
+      pill.className = 'pill-agente'
+      pill.innerHTML = robo
+      pill.append(`via ${m.agent} · agent`)
+      li.append(pill)
+    }
     const p = document.createElement('p')
     p.textContent = m.text
-    li.append(p)
-    const meta = document.createElement('small')
-    meta.textContent = new Date(m.at * 1000).toLocaleString() + (m.agent ? ` · written by ${m.agent} (agent)` : '')
-    li.append(meta)
+    const t = document.createElement('time')
+    t.textContent = timeOf(m.at)
+    li.append(p, t)
     ol.append(li)
-  }
+  })
   ol.scrollTop = ol.scrollHeight
 }
 
 function addContact(input) {
-  try {
-    const raw = input.includes('#to=') ? input.split('#to=')[1] : input
-    const pk = parsePubkey(raw)
-    if (pk === me) return status('That is you.')
-    if (!contacts[pk]) { contacts[pk] = { name: null }; store.set('contacts', contacts) }
-    watchNames()
-    open(pk)
-    status('')
-  } catch { status('That is not a Haja ID.') }
+  const raw = input.includes('#to=') ? input.split('#to=')[1] : input
+  const pk = parsePubkey(raw.trim())
+  if (pk === me) throw new Error('That link is yours.')
+  if (!contacts[pk]) { contacts[pk] = { name: null }; store.set('contacts', contacts) }
+  watchNames()
+  open(pk)
 }
 
 function addFromHash() {
   const m = location.hash.match(/#to=(npub1[0-9a-z]+)/)
-  if (m) { addContact(m[1]); window.history.replaceState(null, '', location.pathname) }
+  if (!m) return
+  try { addContact(m[1]) } catch (e) { status(e.message) }
+  window.history.replaceState(null, '', location.pathname)
 }
 
-$('addForm').onsubmit = (e) => { e.preventDefault(); addContact($('add').value.trim()); $('add').value = '' }
-$('sendForm').onsubmit = async (e) => {
-  e.preventDefault()
+// ---------- events ----------
+async function send() {
   const text = $('text').value
-  if (!text.trim() || !current) return
+  if (!text.trim() || !current || !client) return
   $('text').value = ''
+  grow()
   try {
     await sendText(client, sk, current, text)
-    status('')
-  } catch (err) { status(err.message); $('text').value = text }
+  } catch (err) { status('Not sent, try again: ' + err.message); if (!$('text').value) $('text').value = text; grow() }
 }
-$('back').onclick = () => { document.body.classList.remove('in-chat'); current = null; renderContacts() }
-$('me').onclick = () => {
-  const link = `${location.origin}/#to=${npubEncode(me)}`
+$('sendForm').onsubmit = (e) => { e.preventDefault(); send() }
+$('text').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send() }
+})
+function grow() { const t = $('text'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 160) + 'px' }
+$('text').addEventListener('input', grow)
+$('back').onclick = () => { current = null; show('lista'); $('chatHead').hidden = true; $('sendForm').hidden = true; $('messages').replaceChildren(); $('chatEmpty').hidden = false; renderContacts() }
+
+function openNew() { $('add').value = ''; $('addError').hidden = true; $('newDialog').showModal() }
+$('novo').onclick = openNew
+$('pasteEmpty').onclick = openNew
+$('addForm').onsubmit = (e) => {
+  e.preventDefault()
+  try { addContact($('add').value); $('newDialog').close() } catch (err) {
+    $('addError').textContent = err.message === 'That link is yours.' ? err.message : 'That is not a Haja link or npub.'
+    $('addError').hidden = false
+  }
+}
+
+function openMe() {
+  const link = myLink()
   $('myLink').value = link
-  $('wa').href = 'https://wa.me/?text=' + encodeURIComponent(`Talk to me on Haja, no phone number needed: ${link}`)
+  const qr = qrcode(0, 'M')
+  qr.addData(link)
+  qr.make()
+  $('qr').innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true })
   $('nsec').hidden = true
   $('meDialog').showModal()
+  $('myLink').scrollLeft = 0 // show where the link starts (haja.chat/…), not the tail of the key
 }
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('myLink').value); status('Link copied.') } catch { $('myLink').select() } }
+$('me').onclick = openMe
+$('shareEmpty').onclick = openMe
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(myLink()); status('Link copied') } catch { $('myLink').select() } }
+$('share').onclick = async () => {
+  const text = 'Talk to me on Haja, no phone number needed:'
+  if (navigator.share) { try { await navigator.share({ title: 'Haja', text, url: myLink() }); return } catch { return } }
+  window.open('https://wa.me/?text=' + encodeURIComponent(`${text} ${myLink()}`), '_blank', 'noopener')
+}
 $('reveal').onclick = () => { $('nsec').value = nsecEncode(sk); $('nsec').hidden = false }
+// Tap outside a sheet closes it.
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', (e) => { if (e.target === d) d.close() })
 
 boot()

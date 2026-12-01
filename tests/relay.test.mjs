@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { finalizeEvent } from 'nostr-tools/pure'
 import { wrapText } from '../lib/messages.js'
 import { MAX_RETENTION_S, createRelay } from '../relay/relay.mjs'
@@ -216,4 +218,65 @@ test('web client files are not cached by the CDN, so a fix reaches people right 
     assert.equal((await fetch(base + p)).headers.get('cache-control'), 'no-cache', p)
   }
   await relay.close()
+})
+
+test('video answers byte ranges, or the hero stays black on iPhone Safari', async () => {
+  const { relay, url } = await startRelay()
+  const base = url.replace('ws', 'http')
+  const inteiro = await fetch(base + '/media/heroi.mp4')
+  assert.equal(inteiro.status, 200)
+  assert.equal(inteiro.headers.get('content-type'), 'video/mp4')
+  assert.equal(inteiro.headers.get('accept-ranges'), 'bytes')
+  const total = Number(inteiro.headers.get('content-length'))
+  await inteiro.arrayBuffer()
+  const parte = await fetch(base + '/media/heroi.mp4', { headers: { range: 'bytes=0-1' } })
+  assert.equal(parte.status, 206)
+  assert.equal(parte.headers.get('content-range'), `bytes 0-1/${total}`)
+  assert.equal((await parte.arrayBuffer()).byteLength, 2)
+  const fora = await fetch(base + '/media/heroi.mp4', { headers: { range: `bytes=${total + 10}-` } })
+  assert.equal(fora.status, 416)
+  await relay.close()
+})
+
+// ---- Borda primeiro (26/11): estático com hash na URL fica na borda, o resto continua no-cache ----
+test('the page points at app.js without a version, so the edge can never keep it without serving a stale fix', async (t) => {
+  const { relay, url } = await startRelay()
+  t.after(() => relay.close())
+  const base = url.replace('ws', 'http')
+  const html = await (await fetch(base + '/')).text()
+  const m = /src="app\.js\?v=([0-9a-f]{12})"/.exec(html)
+  assert.ok(m, 'index.html must reference app.js?v=<hash>')
+  assert.match(html, /href="style\.css\?v=[0-9a-f]{12}"/)
+  const app = await fetch(base + '/app.js?v=' + m[1])
+  assert.equal(app.headers.get('cache-control'), 'public, max-age=31536000, immutable')
+  await app.text()
+})
+
+test('an old or missing version is kept by the edge as if it were current', async (t) => {
+  const { relay, url } = await startRelay()
+  t.after(() => relay.close())
+  const base = url.replace('ws', 'http')
+  for (const p of ['/app.js', '/app.js?v=000000000000', '/style.css?v=velho', '/?v=abc', '/index.html?v=abc']) {
+    assert.equal((await fetch(base + p)).headers.get('cache-control'), 'no-cache', p)
+  }
+})
+
+test('app.js imports the bundle without its hash, so a new bundle hides behind an immutable app.js', async () => {
+  // Fixture of its own: in CI the real bundle (web/vendor) is built only after the tests.
+  const { montarVersoes } = await import('../relay/versoes.mjs')
+  const os = await import('node:os')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'haja-v-'))
+  fs.mkdirSync(path.join(dir, 'vendor'))
+  fs.writeFileSync(path.join(dir, 'vendor', 'nostr.js'), 'export const a = 1')
+  fs.writeFileSync(path.join(dir, 'app.js'), "import { a } from './vendor/nostr.js'\n")
+  fs.writeFileSync(path.join(dir, 'index.html'), '<script type="module" src="app.js"></script><a href="https://x.y">x</a>')
+  const v1 = montarVersoes(dir)
+  const hb = v1.get('vendor/nostr.js').hash
+  assert.match(v1.get('app.js').corpo.toString(), new RegExp(`from './vendor/nostr\\.js\\?v=${hb}'`))
+  assert.match(v1.get('index.html').corpo.toString(), new RegExp(`src="app\\.js\\?v=${v1.get('app.js').hash}"`))
+  assert.match(v1.get('index.html').corpo.toString(), /href="https:\/\/x\.y"/)
+  fs.writeFileSync(path.join(dir, 'vendor', 'nostr.js'), 'export const a = 2')
+  const v2 = montarVersoes(dir)
+  assert.notEqual(v2.get('app.js').hash, v1.get('app.js').hash, 'a new bundle must change the URL of app.js too')
+  fs.rmSync(dir, { recursive: true, force: true })
 })

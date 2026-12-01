@@ -1,0 +1,27 @@
+# Prova do auditório do Haja (chat ao vivo com muita gente). README desta pasta.
+# Publicar: npx wrangler@4 deploy (na factory-01, com o token da Cloudflare do cofre em CLOUDFLARE_API_TOKEN).
+# Chave do teste: npx wrangler@4 secret put CHAVE_TESTE (sem ela o Worker recusa tudo).
+# Tirar do ar: npx wrangler@4 delete --name haja-auditorio
+name = "haja-auditorio"
+main = "worker.mjs"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[vars]
+BORDAS = "16"
+
+[[durable_objects.bindings]]
+name = "BORDA"
+class_name = "Borda"
+
+[[durable_objects.bindings]]
+name = "AGREGADOR"
+class_name = "Agregador"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Borda", "Agregador"]
+
+# Sem observabilidade: o log por invocação guardaria IP e cabeçalhos de quem conecta (regra da casa, 07/10).
+[observability]
+enabled = false

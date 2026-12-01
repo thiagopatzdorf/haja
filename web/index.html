@@ -2,65 +2,153 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Haja</title>
   <meta name="description" content="Haja: a messenger with no phone number and no email. End-to-end encrypted, gone from the server in 7 days, open to your own AI agents.">
+  <meta name="theme-color" content="#0d0c0a" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f4ee" media="(prefers-color-scheme: light)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Haja">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fontes/bodoni-moda.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
-<body>
-  <main id="welcome" hidden>
-    <h1>Haja</h1>
-    <p class="lead">Talk to people without giving anyone your phone number. Or your email.</p>
-    <label>Your name <input id="name" maxlength="40" autocomplete="nickname" placeholder="How friends see you"></label>
-    <button id="create">Create my Haja</button>
-    <details>
-      <summary>I already have a key</summary>
-      <label>Secret key (nsec) <input id="import" type="password" autocomplete="off"></label>
-      <button id="doImport" class="ghost">Use this key</button>
-    </details>
-    <p class="fine">Your key is created on this device and never leaves it. Messages are end-to-end encrypted and deleted from the server after 7 days at most.</p>
+<body data-vista="lista">
+
+  <!-- Welcome: only when this device has no key yet. Cinematic: a real photo moved in 3D by Lente. -->
+  <main id="welcome" class="welcome" data-tela="boas-vindas" hidden>
+    <div class="hero" aria-hidden="true">
+      <video id="heroVideo" class="hero-video" muted loop playsinline preload="metadata" poster="media/heroi-poster.jpg">
+        <source src="media/heroi.mp4" type="video/mp4">
+      </video>
+      <div class="hero-scrim"></div>
+    </div>
+    <div class="welcome-content">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="var(--accent)"/><path d="M32 11l4.4 16.6L53 32l-16.6 4.4L32 53l-4.4-16.6L11 32l16.6-4.4z" fill="var(--on-accent)"/></svg>
+        <span>Haja</span>
+      </div>
+      <div class="welcome-text">
+        <p class="eyebrow">Private messenger</p>
+        <h1>Talk <em>without</em> a number.</h1>
+        <p class="lead">Your account is a key made on this phone. No phone number, no email. End-to-end encrypted, gone from the server in 7 days.</p>
+      </div>
+      <form id="createForm" class="welcome-form">
+        <label class="field">
+          <span>Your name</span>
+          <input id="name" maxlength="40" autocomplete="nickname" placeholder="How friends see you" enterkeyhint="go">
+        </label>
+        <button id="create" class="btn premium block">Create my Haja</button>
+        <button type="button" id="haveKey" class="btn quiet block">I already have a key</button>
+      </form>
+      <p class="credits">
+        <a href="https://unsplash.com/photos/blonde-woman-in-patterned-dress-talking-on-vintage-telephone-AdYVg3WmE5U" target="_blank" rel="noopener">Photo: Ola Szkolda / Unsplash</a>
+        <a href="https://lente.video" target="_blank" rel="noopener">Moved in 3D by Lente</a>
+        <a href="https://github.com/thiagopatzdorf/haja" target="_blank" rel="noopener">Open source · AGPL-3.0</a>
+      </p>
+    </div>
   </main>
 
-  <div id="app" hidden>
-    <aside>
-      <header>
-        <strong>Haja</strong>
-        <button id="me" class="ghost small" title="My ID">My ID</button>
+  <div id="app" class="app" hidden>
+    <!-- Chats -->
+    <section id="lista" class="pane lista" data-tela="lista">
+      <header class="topbar">
+        <h2 class="topbar-title">Chats</h2>
+        <div class="topbar-actions">
+          <button id="me" class="icon-btn" aria-label="My link" title="My link">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm11-2h2v3h3v2h-3v3h-2v-3h-3v-2h3z"/></svg>
+          </button>
+          <button id="novo" class="icon-btn accent" aria-label="New chat" title="New chat">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4h2v7h7v2h-7v7h-2v-7H4v-2h7z"/></svg>
+          </button>
+        </div>
       </header>
-      <form id="addForm">
-        <input id="add" placeholder="Paste an npub or a Haja link" autocomplete="off">
-        <button class="small">Add</button>
-      </form>
-      <ul id="contacts"></ul>
-    </aside>
-    <section id="chat">
-      <div id="empty">Pick a contact, or share your link so people can reach you.</div>
-      <header id="chatHead" hidden><button id="back" class="ghost small">←</button><span id="peer"></span></header>
-      <ol id="messages"></ol>
-      <form id="sendForm" hidden>
-        <input id="text" placeholder="Message" autocomplete="off" maxlength="8000">
-        <button>Send</button>
+      <ul id="contacts" class="contacts"></ul>
+      <div id="vazio" class="empty" hidden>
+        <h3>No chats yet</h3>
+        <p>Send your link to someone. When they open it, you can talk. No number involved.</p>
+        <button type="button" id="shareEmpty" class="btn primary">Share my link</button>
+        <button type="button" id="pasteEmpty" class="btn ghost">Paste a link</button>
+      </div>
+    </section>
+
+    <!-- Conversation -->
+    <section id="chat" class="pane conversa" data-tela="conversa">
+      <div id="chatEmpty" class="chat-empty">
+        <svg class="mark big" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="var(--accent)"/><path d="M32 11l4.4 16.6L53 32l-16.6 4.4L32 53l-4.4-16.6L11 32l16.6-4.4z" fill="var(--on-accent)"/></svg>
+        <p>Pick a chat or share your link.</p>
+      </div>
+      <header id="chatHead" class="topbar chat-head" hidden>
+        <button id="back" class="icon-btn back" aria-label="Back to chats">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.6 8 12l7.4 7.4-1.4 1.4L5.2 12 14 3.2z"/></svg>
+        </button>
+        <div id="peerAvatar" class="avatar" aria-hidden="true"></div>
+        <div class="chat-title">
+          <strong id="peer"></strong>
+          <small>Encrypted · gone from the server in 7 days</small>
+        </div>
+      </header>
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+      <form id="sendForm" class="composer" hidden>
+        <textarea id="text" rows="1" placeholder="Message" maxlength="8000" enterkeyhint="send" aria-label="Message"></textarea>
+        <button id="send" class="send" aria-label="Send">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 22 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+        </button>
       </form>
     </section>
   </div>
 
-  <dialog id="meDialog">
-    <h2>Your Haja ID</h2>
-    <p>Anyone with this link can message you. No phone number involved.</p>
-    <input id="myLink" readonly>
+  <!-- My link -->
+  <dialog id="meDialog" class="sheet">
+    <h2>My link</h2>
+    <p class="muted">Anyone with this link or QR can message you.</p>
+    <div id="qr" class="qr" aria-label="QR code of your link"></div>
+    <input id="myLink" readonly aria-label="Your link">
     <div class="row">
-      <button id="copy">Copy link</button>
-      <a id="wa" class="button ghost" target="_blank" rel="noopener">Send invite via WhatsApp</a>
+      <button type="button" id="copy" class="btn ghost">Copy</button>
+      <button type="button" id="share" class="btn primary" autofocus>Share</button>
     </div>
-    <details>
+    <details class="backup">
       <summary>Back up my key</summary>
-      <p class="fine">Whoever has this key <em>is</em> you. Keep it somewhere safe; we cannot recover it.</p>
-      <button id="reveal" class="ghost">Show secret key</button>
-      <input id="nsec" readonly hidden>
+      <p class="muted">Whoever has this key <strong>is</strong> you. Keep it somewhere safe; nobody can recover it for you.</p>
+      <button type="button" id="reveal" class="btn ghost block">Show secret key</button>
+      <input id="nsec" readonly hidden aria-label="Your secret key">
     </details>
-    <form method="dialog"><button class="ghost">Close</button></form>
+    <form method="dialog"><button class="btn ghost block">Close</button></form>
   </dialog>
-  <p id="status" role="status"></p>
+
+  <!-- New chat -->
+  <dialog id="newDialog" class="sheet">
+    <h2>New chat</h2>
+    <form id="addForm">
+      <label class="field">
+        <span>Haja link or npub</span>
+        <input id="add" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://haja.chat/#to=npub1…">
+      </label>
+      <p id="addError" class="error" role="alert" hidden></p>
+      <button class="btn primary block">Start chat</button>
+    </form>
+    <form method="dialog"><button class="btn ghost block">Cancel</button></form>
+  </dialog>
+
+  <!-- Existing key -->
+  <dialog id="keyDialog" class="sheet">
+    <h2>Use my key</h2>
+    <form id="importForm">
+      <label class="field">
+        <span>Secret key (nsec)</span>
+        <input id="import" type="password" autocomplete="off" placeholder="nsec1…">
+      </label>
+      <p id="importError" class="error" role="alert" hidden></p>
+      <button class="btn primary block">Use this key</button>
+    </form>
+    <form method="dialog"><button class="btn ghost block">Cancel</button></form>
+  </dialog>
+
+  <p id="status" class="toast" role="status" hidden></p>
 </body>
 </html>

@@ -1,0 +1,13 @@
+{
+  "heroi.mp4": {
+    "o_que": "Foto real movida em 3D pela Lente (preset 'Arco com aproximação', intensidade 0,35, ida e volta, 16 s, sem áudio)",
+    "foto": "Blonde woman in patterned dress talking on vintage telephone (Ola Szkolda photo shoot)",
+    "autor": "Ola Szkolda (@olaszkolda), modelo; publicado na conta dela no Unsplash",
+    "pagina": "https://unsplash.com/photos/blonde-woman-in-patterned-dress-talking-on-vintage-telephone-AdYVg3WmE5U",
+    "licenca": "Unsplash License (https://unsplash.com/license): uso livre, crédito dado mesmo sem exigência",
+    "motor": "Lente (lente.video): profundidade Depth Anything V2 small + câmera WebGL2, quadro a quadro; MP4 H.264 pelo ffmpeg",
+    "gerado_por_ia": false
+  },
+  "heroi-poster.jpg": { "o_que": "primeiro quadro do heroi.mp4, 540 px de largura", "autor": "Ola Szkolda" },
+  "../fontes/bodoni-moda.woff2": { "o_que": "Bodoni Moda (latin)", "licenca": "SIL Open Font License 1.1", "pagina": "https://fonts.google.com/specimen/Bodoni+Moda" }
+}

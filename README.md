@@ -1,13 +1,13 @@
 # Haja
 
-<!-- resumo: Haja, mensageiro sem telefone e sem e-mail sobre Nostr: relay com AUTH, teto por chave e nada guardado mais de 7 dias; cliente web; MCP para o agente de IA da própria pessoa mandar mensagem em nome dela, com lista de quem pode receber e teto por dia. MIT. -->
+<!-- resumo: Haja, mensageiro sem telefone e sem e-mail sobre Nostr: relay com AUTH, teto por chave e nada guardado mais de 7 dias; cliente web; MCP para o agente de IA da própria pessoa mandar mensagem em nome dela, com lista de quem pode receber e teto por dia. AGPL-3.0. -->
 
 **A messenger with no phone number, no email, and room for your own AI agents.**
 
 I was sick of Meta's business model for WhatsApp, and sick of handing my phone number to everyone I want to talk to.
 So Haja: your identity is a key made on your device. You share a link, not a number.
 
-**Try it: https://haja.chat** (hosted by us; the code below is the same, MIT, run your own if you prefer).
+**Try it: https://haja.chat** (hosted by us; the code below is the same, AGPL-3.0, run your own if you prefer).
 
 ```
 you (browser, key never leaves it) ──► Haja relay ◄── your friend
@@ -35,6 +35,7 @@ npm install
 npm start                 # relay + web client on http://localhost:7777
 npm test                  # 29 tests: relay rules, encryption, agent limits
 node tests/web.e2e.mjs    # real browser: two people chat, then an agent writes (needs Playwright)
+node tests/layout.e2e.mjs [dir]  # layout check from docs/DESIGN.md: 3 sizes x 2 themes x 5 screens (+ screenshots)
 ```
 
 Settings (environment): `PORT` (7777), `HAJA_DB` (`haja.db`), `HAJA_EVENTS_PER_MINUTE` (60), `HAJA_RETENTION_S` (604800, cannot go higher).
@@ -82,10 +83,23 @@ Said plainly, so nobody finds out the hard way:
 - **Offline for more than 7 days = you miss what arrived meanwhile.** That is the price of not keeping your messages.
 - **One relay, one SQLite file.** Nostr lets each person name their own inbox relay (NIP-65), which is how it will scale out; that is not built.
 
+## Live rooms (proof of concept)
+
+A chat room for a live stream with very many people, on Cloudflare Durable Objects: `auditorio/README.md` (in Portuguese).
+Measured up to 20,000 connections; one edge holds about 12,000, so a million is about 100 edges.
+
 ## Why Nostr
 
 Identity is a key, so there is no number to collect and no account to lock you into: you can take your key to any other Nostr relay or client. Bots and agents are just more keys. We run the relays and keep them fast; the protocol keeps the exit open.
 
 ## License
 
-MIT.
+AGPL-3.0.
+
+## Licença e preços
+
+**AGPL-3.0-only ou licença comercial**, desde 01/12/2026 ([LICENCA.md](LICENCA.md)). As versões publicadas até essa data
+continuam MIT. Pela AGPL: use, mude e venda, mas quem oferece o Haja como serviço pela rede entrega o código-fonte
+com as mudanças. Produto fechado, SaaS sem abrir o código ou revenda: licença comercial. Referência: R$ 150/mês
+(R$ 290 com a sua marca), suporte R$ 100/mês, suporte com SLA R$ 150/mês, implantação de R$ 1.000 a R$ 5.000.
+Contratar: comercial@genesisinnovation.io.
